@@ -19,3 +19,16 @@ dist/
 
 # macos users >:(
 .DS_Store
+
+# Environment files
+.env
+.env.*
+credentials.json
+credentials*.json
+
+# Claude settings
+.claude/
+CLAUDE.md
+
+# Built binary
+baton-google-workspace

@@ -21,6 +21,7 @@ import (
 	datatransferAdmin "google.golang.org/api/admin/datatransfer/v1"
 	directoryAdmin "google.golang.org/api/admin/directory/v1"
 	reportsAdmin "google.golang.org/api/admin/reports/v1"
+	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/option"
 
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
@@ -52,6 +53,12 @@ var (
 		Id:          "enterprise_application",
 		DisplayName: "Enterprise Application",
 		Traits:      []v2.ResourceType_Trait{v2.ResourceType_TRAIT_APP},
+	}
+	resourceTypeSharedDrive = &v2.ResourceType{
+		Id:          "shared_drive",
+		DisplayName: "Shared Drive",
+		Traits:      []v2.ResourceType_Trait{v2.ResourceType_TRAIT_APP},
+		Annotations: v1AnnotationsForResourceType("shared_drive"),
 	}
 	updateUserStatusActionSchema = &v2.BatonActionSchema{
 		Name: "update_user_status",
@@ -354,6 +361,10 @@ func (c *GoogleWorkspace) getDataTransferService(ctx context.Context, scope stri
 	return getService(ctx, c, scope, datatransferAdmin.NewService)
 }
 
+func (c *GoogleWorkspace) getDriveService(ctx context.Context, scope string) (*drive.Service, error) {
+	return getService(ctx, c, scope, drive.NewService)
+}
+
 func New(ctx context.Context, config Config) (*GoogleWorkspace, error) {
 	rv := &GoogleWorkspace{
 		customerID:         config.CustomerID,
@@ -581,6 +592,29 @@ func (c *GoogleWorkspace) ResourceSyncers(ctx context.Context) []connectorbuilde
 			))
 		}
 	}
+
+	// Initialize shared drive services for shared drive resource syncer
+	// Authorization errors are expected when scopes are not available and are handled gracefully
+	sharedDriveProvisioningService, err := c.getDriveService(ctx, drive.DriveScope)
+	if err != nil {
+		logServiceInitError(l, err, drive.DriveScope, "shared drive provisioning")
+	}
+	sharedDriveService, err := c.getDriveService(ctx, drive.DriveReadonlyScope)
+	if err != nil {
+		logServiceInitError(l, err, drive.DriveReadonlyScope, "shared drive synchronization")
+	} else {
+		// Get admin service for user/group ID lookups
+		adminService, err := c.getDirectoryService(ctx, directoryAdmin.AdminDirectoryUserReadonlyScope)
+		if err != nil {
+			logServiceInitError(l, err, directoryAdmin.AdminDirectoryUserReadonlyScope, "shared drive user lookups")
+		}
+		rs = append(rs, sharedDriveBuilder(
+			sharedDriveService,
+			adminService,
+			sharedDriveProvisioningService,
+		))
+	}
+
 	return rs
 }
 
